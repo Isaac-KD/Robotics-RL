@@ -16,9 +16,9 @@ EXPERIMENTS = [
     ("antmaze-large-stitch-v0", "hsvl", ["agent=hsvl", "agent.actor_p_trajgoal=0.5", "agent.actor_p_randomgoal=0.5"]),
     ("antmaze-large-stitch-v0", "mean", ["agent=hsvl-c", "agent.c_step_expectile=0.5", "agent.actor_p_trajgoal=0.5", "agent.actor_p_randomgoal=0.5"]),
     ("antmaze-large-stitch-v0", "exp", ["agent=hsvl-c", "agent.c_step_expectile=0.75", "agent.actor_p_trajgoal=0.5", "agent.actor_p_randomgoal=0.5"]),
-    ("antmaze-medium-stitch-v0", "hsvl", ["agent=hsvl", "agent.discount=0.99", "agent.actor_p_trajgoal=0.5", "agent.actor_p_randomgoal=0.5"]),
-    ("antmaze-medium-stitch-v0", "exp", ["agent=hsvl-c", "agent.c_step_expectile=0.75", "agent.discount=0.99", "agent.actor_p_trajgoal=0.5", "agent.actor_p_randomgoal=0.5"]),
-    ("antmaze-large-navigate-v0", "exp", ["agent=hsvl-c", "agent.c_step_expectile=0.75"]),
+    # ("antmaze-medium-stitch-v0", "hsvl", ["agent=hsvl", "agent.discount=0.99", "agent.actor_p_trajgoal=0.5", "agent.actor_p_randomgoal=0.5"]),
+    # ("antmaze-medium-stitch-v0", "exp", ["agent=hsvl-c", "agent.c_step_expectile=0.75", "agent.discount=0.99", "agent.actor_p_trajgoal=0.5", "agent.actor_p_randomgoal=0.5"]),
+    # ("antmaze-large-navigate-v0", "exp", ["agent=hsvl-c", "agent.c_step_expectile=0.75"]),
 ]
 
 p = argparse.ArgumentParser()
