@@ -14,8 +14,9 @@ import tqdm
 from flax.core.frozen_dict import FrozenDict
 from omegaconf import DictConfig, OmegaConf
 
-#### Isaac #### use c_agent
-from c_agent import agents as AGENT_REGISTRY 
+from hsvl.agent import agents as OFFICIAL_AGENTS  #### Isaac #### allow baseline hsvl
+from c_agent import agents as C_AGENTS  #### Isaac #### use c_agent
+AGENT_REGISTRY = {**OFFICIAL_AGENTS, **C_AGENTS}  #### Isaac #### merge registries
 
 from hsvl.utils.common import (
     get_exp_name,
