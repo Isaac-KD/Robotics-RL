@@ -77,6 +77,8 @@ class JsonlLogger:
 
 @hydra.main(config_path=".", config_name="main", version_base=None)  #### Isaac #### root main.yaml
 def main(cfg: DictConfig):
+    if str(cfg.matmul_precision) != "default":  #### Isaac #### optional TF32/BF16 speedup
+        jax.config.update("jax_default_matmul_precision", str(cfg.matmul_precision))
     seed = cfg.seed if cfg.seed is not None else np.random.randint(2**31)
     set_global_seeds(int(seed))
 

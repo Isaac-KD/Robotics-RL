@@ -15,6 +15,7 @@ seed: null
 save_dir: "outputs"
 
 eval_on_cpu: false
+matmul_precision: "default"  # "default" (FP32), "tensorfloat32", or "bfloat16"
 
 env_name: antmaze-large-navigate-v0
 
