@@ -151,7 +151,7 @@ def main(cfg: DictConfig):
     try:  #### Isaac #### close logger safely
         with tqdm.tqdm(total=train_steps, initial=start_step, smoothing=0.1, dynamic_ncols=True) as pbar:
             while step < train_steps:
-                for _ in range(sync_interval):
+                for _ in range(sync_interval - (step % sync_interval)):  #### Isaac #### align after resume
                     if step >= train_steps:
                         break
                     agent, update_info = agent.sample_and_update(train_dataset, batch_size, train_size)
