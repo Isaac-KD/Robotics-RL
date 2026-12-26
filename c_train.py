@@ -3,10 +3,12 @@ from __future__ import annotations
 #### Isaac #### JSONL logger
 import json  
 import math 
+import pickle  #### Isaac #### resume checkpoint
 
 import time
 from pathlib import Path
 
+import flax  #### Isaac #### resume checkpoint
 import hydra
 import jax
 import numpy as np
@@ -45,15 +47,12 @@ def _write_resolved_config(save_dir: Path, cfg: DictConfig, seed: int) -> None: 
     (save_dir / "config.json").write_text(json.dumps(resolved, indent=2), encoding="utf-8")
 
 
-#### Isaac #### JSONL local logger
+#### Isaac #### JSONL local logger (close per write for Drive FUSE sync)
 class JsonlLogger:
-    """Append-only, compact JSONL logger (crash-safe, no W&B)."""
+    """Append-only compact JSONL logger; closes after each write so Drive FUSE syncs live."""
 
-    def __init__(self, path: Path, flush_every: int = 1) -> None:
+    def __init__(self, path: Path) -> None:
         self.path = path
-        self.flush_every = max(1, int(flush_every))
-        self._count = 0
-        self._file = open(path, "a", encoding="utf-8")
 
     @staticmethod
     def _clean(v):
@@ -64,15 +63,13 @@ class JsonlLogger:
         record = {"step": int(step), "type": kind}
         for k, v in metrics.items():
             record[k] = self._clean(v)
-        self._file.write(json.dumps(record, separators=(",", ":"), allow_nan=False) + "\n")
-        self._count += 1
-        if kind == "eval" or self._count % self.flush_every == 0:
-            self._file.flush()
+        line = json.dumps(record, separators=(",", ":"), allow_nan=False) + "\n"
+        with open(self.path, "a", encoding="utf-8") as f:
+            f.write(line)
+            f.flush()
 
     def close(self) -> None:
-        if not self._file.closed:
-            self._file.flush()
-            self._file.close()
+        pass
 
 
 @hydra.main(config_path=".", config_name="main", version_base=None)  #### Isaac #### root main.yaml
@@ -110,6 +107,15 @@ def main(cfg: DictConfig):
         config=agent_cfg,
     )
 
+    start_step = 0  #### Isaac #### resume support
+    if cfg.get("resume_from"):
+        ckpt_path = Path(str(cfg.resume_from))
+        with open(ckpt_path, "rb") as f:
+            state = pickle.load(f)
+        agent = flax.serialization.from_state_dict(agent, state["agent"])
+        start_step = int(agent.network.step) - 1
+        print(f"Resumed from {ckpt_path} at step {start_step}")
+
     train_steps = int(cfg.train.train_steps)
     log_interval = int(cfg.train.log_interval)
     eval_interval = int(cfg.train.eval_interval)
@@ -117,8 +123,9 @@ def main(cfg: DictConfig):
 
     print("Warming up JIT compilation...")
     warmup_start = time.time()
-    agent, _ = agent.sample_and_update(train_dataset, batch_size, train_size)
-    jax.block_until_ready(agent)
+    _warm_agent, _ = agent.sample_and_update(train_dataset, batch_size, train_size)  #### Isaac #### keep restored step
+    jax.block_until_ready(_warm_agent)
+    del _warm_agent
     warmup_time = time.time() - warmup_start
     print(f"✓ Compilation complete in {warmup_time:.2f}s. Starting training...")
 
@@ -130,7 +137,7 @@ def main(cfg: DictConfig):
 
     first_time = time.time()
     last_log_time = first_time
-    last_log_step = 0
+    last_log_step = start_step
 
     final_overall_successes: list[float] = []
     last_eval_step: int | None = None
@@ -138,11 +145,11 @@ def main(cfg: DictConfig):
     tqdm_update_interval = log_interval
     sync_interval = log_interval
 
-    step = 0
+    step = start_step
     steps_since_last_log = 0
 
     try:  #### Isaac #### close logger safely
-        with tqdm.tqdm(total=train_steps, smoothing=0.1, dynamic_ncols=True) as pbar:
+        with tqdm.tqdm(total=train_steps, initial=start_step, smoothing=0.1, dynamic_ncols=True) as pbar:
             while step < train_steps:
                 for _ in range(sync_interval):
                     if step >= train_steps:

@@ -16,6 +16,7 @@ save_dir: "outputs"
 
 eval_on_cpu: false
 matmul_precision: "default"  # "default" (FP32), "tensorfloat32", or "bfloat16"
+resume_from: null            # path to params_<step>.pkl to resume training
 
 env_name: antmaze-large-navigate-v0
 
