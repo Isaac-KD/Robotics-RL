@@ -1,0 +1,43 @@
+\begin{thebibliography}{6}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Kostrikov et~al.(2022)Kostrikov, Nair, and Levine]{kostrikov2022iql}
+Kostrikov, I., Nair, A., and Levine, S.
+\newblock Offline reinforcement learning with implicit {Q}-learning.
+\newblock In \emph{International Conference on Learning Representations (ICLR)}, 2022.
+\newblock URL \url{https://openreview.net/forum?id=68n2s9ZJWF8}.
+
+\bibitem[Lillicrap et~al.(2016)Lillicrap, Hunt, Pritzel, Heess, Erez, Tassa, Silver, and Wierstra]{lillicrap2016continuous}
+Lillicrap, T.~P., Hunt, J.~J., Pritzel, A., Heess, N., Erez, T., Tassa, Y., Silver, D., and Wierstra, D.
+\newblock Continuous control with deep reinforcement learning.
+\newblock In \emph{International Conference on Learning Representations (ICLR)}, 2016.
+\newblock URL \url{https://arxiv.org/abs/1509.02971}.
+
+\bibitem[Nguimatsia~Tiofack et~al.(2026)Nguimatsia~Tiofack, Schramm, Le~Hellard, and Carpentier]{nguimatsiatiofack2026svl}
+Nguimatsia~Tiofack, F., Schramm, F., Le~Hellard, T., and Carpentier, J.
+\newblock {SVL}: Goal-conditioned reinforcement learning as survival learning.
+\newblock \emph{arXiv preprint arXiv:2604.17551}, 2026.
+\newblock URL \url{https://arxiv.org/abs/2604.17551}.
+
+\bibitem[Park et~al.(2023)Park, Ghosh, Eysenbach, and Levine]{park2023hiql}
+Park, S., Ghosh, D., Eysenbach, B., and Levine, S.
+\newblock {HIQL}: Offline goal-conditioned {RL} with latent states as actions.
+\newblock In \emph{Advances in Neural Information Processing Systems (NeurIPS)}, volume~36, pp.\  34866--34891, 2023.
+
+\bibitem[Park et~al.(2025)Park, Frans, Eysenbach, and Levine]{park2025ogbench}
+Park, S., Frans, K., Eysenbach, B., and Levine, S.
+\newblock {OGBench}: Benchmarking offline goal-conditioned {RL}.
+\newblock In \emph{International Conference on Learning Representations (ICLR)}, 2025.
+\newblock URL \url{https://openreview.net/forum?id=M992mjgKzI}.
+
+\bibitem[Peng et~al.(2019)Peng, Kumar, Zhang, and Levine]{peng2019awr}
+Peng, X.~B., Kumar, A., Zhang, G., and Levine, S.
+\newblock Advantage-weighted regression: Simple and scalable off-policy reinforcement learning.
+\newblock \emph{arXiv preprint arXiv:1910.00177}, 2019.
+\newblock URL \url{https://arxiv.org/abs/1910.00177}.
+
+\end{thebibliography}

@@ -1,0 +1,523 @@
+{
+  "paper_references_pct": {
+    "antmaze-large-stitch-v0": {
+      "HSVL": 31.0,
+      "HIQL": 67.0
+    },
+    "antmaze-large-navigate-v0": {
+      "HSVL": 92.0,
+      "HIQL": 91.0
+    },
+    "antmaze-giant-stitch-v0": {
+      "HSVL": 0.0,
+      "HIQL": 2.0
+    }
+  },
+  "runs": {
+    "antmaze-large-stitch-v0/hsvl_s42": {
+      "env": "antmaze-large-stitch-v0",
+      "run": "hsvl_s42",
+      "config_present": true,
+      "train_rows": 1000,
+      "train_step_range": [
+        500,
+        1000000
+      ],
+      "monotonic_steps": true,
+      "eval_steps": [
+        1000000
+      ],
+      "evals_pct": {
+        "1000000": {
+          "overall": 30.8,
+          "tasks": {
+            "task1": 12.0,
+            "task2": 0.0,
+            "task3": 76.0,
+            "task4": 48.0,
+            "task5": 18.0
+          }
+        }
+      },
+      "final_train": {
+        "step": 1000000,
+        "value_loss": 1.5789079666137695,
+        "v_min": -127.34077453613281,
+        "v_mean": -74.28194427490234,
+        "v_max": -5.437350409920327e-06,
+        "steps_per_second": 68.31904905212805
+      },
+      "has_nan": false
+    },
+    "antmaze-large-stitch-v0/mean_s42": {
+      "env": "antmaze-large-stitch-v0",
+      "run": "mean_s42",
+      "config_present": true,
+      "train_rows": 2000,
+      "train_step_range": [
+        500,
+        1000000
+      ],
+      "monotonic_steps": true,
+      "eval_steps": [
+        250000,
+        500000,
+        750000,
+        1000000
+      ],
+      "evals_pct": {
+        "250000": {
+          "overall": 35.6,
+          "tasks": {
+            "task1": 22.0,
+            "task2": 12.0,
+            "task3": 80.0,
+            "task4": 52.0,
+            "task5": 12.0
+          }
+        },
+        "500000": {
+          "overall": 57.2,
+          "tasks": {
+            "task1": 60.0,
+            "task2": 16.0,
+            "task3": 86.0,
+            "task4": 82.0,
+            "task5": 42.0
+          }
+        },
+        "750000": {
+          "overall": 56.4,
+          "tasks": {
+            "task1": 16.0,
+            "task2": 50.0,
+            "task3": 90.0,
+            "task4": 88.0,
+            "task5": 38.0
+          }
+        },
+        "1000000": {
+          "overall": 67.2,
+          "tasks": {
+            "task1": 42.0,
+            "task2": 48.0,
+            "task3": 94.0,
+            "task4": 88.0,
+            "task5": 64.0
+          }
+        }
+      },
+      "final_train": {
+        "step": 1000000,
+        "value_loss": 4.061018943786621,
+        "svl_loss": 1.5944695472717285,
+        "cstep_loss": 2.4665493965148926,
+        "v_min": -199.99932861328125,
+        "v_mean": -94.752685546875,
+        "v_max": -3.6287678994995076e-07,
+        "steps_per_second": 59.77326000310103
+      },
+      "has_nan": false
+    },
+    "antmaze-large-stitch-v0/exp_s42": {
+      "env": "antmaze-large-stitch-v0",
+      "run": "exp_s42",
+      "config_present": true,
+      "train_rows": 2000,
+      "train_step_range": [
+        500,
+        1000000
+      ],
+      "monotonic_steps": true,
+      "eval_steps": [
+        250000,
+        500000,
+        750000,
+        1000000
+      ],
+      "evals_pct": {
+        "250000": {
+          "overall": 49.6,
+          "tasks": {
+            "task1": 32.0,
+            "task2": 28.0,
+            "task3": 90.0,
+            "task4": 64.0,
+            "task5": 34.0
+          }
+        },
+        "500000": {
+          "overall": 58.4,
+          "tasks": {
+            "task1": 66.0,
+            "task2": 22.0,
+            "task3": 86.0,
+            "task4": 62.0,
+            "task5": 56.0
+          }
+        },
+        "750000": {
+          "overall": 56.8,
+          "tasks": {
+            "task1": 60.0,
+            "task2": 16.0,
+            "task3": 96.0,
+            "task4": 62.0,
+            "task5": 50.0
+          }
+        },
+        "1000000": {
+          "overall": 56.4,
+          "tasks": {
+            "task1": 62.0,
+            "task2": 22.0,
+            "task3": 96.0,
+            "task4": 72.0,
+            "task5": 30.0
+          }
+        }
+      },
+      "final_train": {
+        "step": 1000000,
+        "value_loss": 3.9794979095458984,
+        "svl_loss": 1.630418300628662,
+        "cstep_loss": 2.3490796089172363,
+        "v_min": -199.97393798828125,
+        "v_mean": -92.79270935058594,
+        "v_max": -5.153506663191365e-06,
+        "steps_per_second": 58.02492865761379
+      },
+      "has_nan": false
+    },
+    "antmaze-large-navigate-v0/mean_s42": {
+      "env": "antmaze-large-navigate-v0",
+      "run": "mean_s42",
+      "config_present": true,
+      "train_rows": 2000,
+      "train_step_range": [
+        500,
+        1000000
+      ],
+      "monotonic_steps": true,
+      "eval_steps": [
+        250000,
+        500000,
+        750000,
+        1000000
+      ],
+      "evals_pct": {
+        "250000": {
+          "overall": 93.6,
+          "tasks": {
+            "task1": 92.0,
+            "task2": 90.0,
+            "task3": 96.0,
+            "task4": 94.0,
+            "task5": 96.0
+          }
+        },
+        "500000": {
+          "overall": 94.4,
+          "tasks": {
+            "task1": 98.0,
+            "task2": 88.0,
+            "task3": 94.0,
+            "task4": 92.0,
+            "task5": 100.0
+          }
+        },
+        "750000": {
+          "overall": 92.4,
+          "tasks": {
+            "task1": 90.0,
+            "task2": 88.0,
+            "task3": 92.0,
+            "task4": 96.0,
+            "task5": 96.0
+          }
+        },
+        "1000000": {
+          "overall": 92.4,
+          "tasks": {
+            "task1": 94.0,
+            "task2": 92.0,
+            "task3": 96.0,
+            "task4": 88.0,
+            "task5": 92.0
+          }
+        }
+      },
+      "final_train": {
+        "step": 1000000,
+        "value_loss": 6.712668418884277,
+        "svl_loss": 4.429468631744385,
+        "cstep_loss": 2.2831997871398926,
+        "v_min": -200.00013732910156,
+        "v_mean": -119.18350982666016,
+        "v_max": -4.0031786219252297e-10,
+        "steps_per_second": 61.884882807763574
+      },
+      "has_nan": false
+    },
+    "antmaze-large-navigate-v0/exp_s42": {
+      "env": "antmaze-large-navigate-v0",
+      "run": "exp_s42",
+      "config_present": true,
+      "train_rows": 2000,
+      "train_step_range": [
+        500,
+        1000000
+      ],
+      "monotonic_steps": true,
+      "eval_steps": [
+        250000,
+        500000,
+        750000,
+        1000000
+      ],
+      "evals_pct": {
+        "250000": {
+          "overall": 94.4,
+          "tasks": {
+            "task1": 94.0,
+            "task2": 92.0,
+            "task3": 100.0,
+            "task4": 92.0,
+            "task5": 94.0
+          }
+        },
+        "500000": {
+          "overall": 91.6,
+          "tasks": {
+            "task1": 90.0,
+            "task2": 82.0,
+            "task3": 98.0,
+            "task4": 96.0,
+            "task5": 92.0
+          }
+        },
+        "750000": {
+          "overall": 92.8,
+          "tasks": {
+            "task1": 88.0,
+            "task2": 90.0,
+            "task3": 98.0,
+            "task4": 90.0,
+            "task5": 98.0
+          }
+        },
+        "1000000": {
+          "overall": 93.2,
+          "tasks": {
+            "task1": 96.0,
+            "task2": 86.0,
+            "task3": 92.0,
+            "task4": 96.0,
+            "task5": 96.0
+          }
+        }
+      },
+      "final_train": {
+        "step": 1000000,
+        "value_loss": 5.934668064117432,
+        "svl_loss": 4.434025764465332,
+        "cstep_loss": 1.5006422996520996,
+        "v_min": -200.0001220703125,
+        "v_mean": -118.59256744384766,
+        "v_max": -1.6603802777126475e-09,
+        "steps_per_second": 62.02871611963937
+      },
+      "has_nan": false
+    },
+    "antmaze-giant-stitch-v0/mean_s42": {
+      "env": "antmaze-giant-stitch-v0",
+      "run": "mean_s42",
+      "config_present": true,
+      "train_rows": 2000,
+      "train_step_range": [
+        500,
+        1000000
+      ],
+      "monotonic_steps": true,
+      "eval_steps": [
+        250000,
+        500000,
+        750000,
+        1000000
+      ],
+      "evals_pct": {
+        "250000": {
+          "overall": 0.0,
+          "tasks": {
+            "task1": 0.0,
+            "task2": 0.0,
+            "task3": 0.0,
+            "task4": 0.0,
+            "task5": 0.0
+          }
+        },
+        "500000": {
+          "overall": 0.0,
+          "tasks": {
+            "task1": 0.0,
+            "task2": 0.0,
+            "task3": 0.0,
+            "task4": 0.0,
+            "task5": 0.0
+          }
+        },
+        "750000": {
+          "overall": 1.2,
+          "tasks": {
+            "task1": 0.0,
+            "task2": 0.0,
+            "task3": 0.0,
+            "task4": 0.0,
+            "task5": 6.0
+          }
+        },
+        "1000000": {
+          "overall": 0.0,
+          "tasks": {
+            "task1": 0.0,
+            "task2": 0.0,
+            "task3": 0.0,
+            "task4": 0.0,
+            "task5": 0.0
+          }
+        }
+      },
+      "final_train": {
+        "step": 1000000,
+        "value_loss": 3.225924491882324,
+        "svl_loss": 1.5491777658462524,
+        "cstep_loss": 1.6767468452453613,
+        "v_min": -200.0000762939453,
+        "v_mean": -95.36078643798828,
+        "v_max": -1.1153748573633493e-06,
+        "steps_per_second": 58.53975965657377
+      },
+      "has_nan": false
+    }
+  },
+  "validation": {
+    "validation_fp32_vs_bf16/exp_smoke_l4_fp32": {
+      "env": "validation_fp32_vs_bf16",
+      "run": "exp_smoke_l4_fp32",
+      "config_present": true,
+      "train_rows": 40,
+      "train_step_range": [
+        500,
+        20000
+      ],
+      "monotonic_steps": true,
+      "eval_steps": [
+        20000
+      ],
+      "evals_pct": {
+        "20000": {
+          "overall": 24.0,
+          "tasks": {
+            "task1": 0.0,
+            "task2": 0.0,
+            "task3": 90.0,
+            "task4": 10.0,
+            "task5": 20.0
+          }
+        }
+      },
+      "final_train": {
+        "step": 20000,
+        "value_loss": 6.7539544105529785,
+        "svl_loss": 4.118733882904053,
+        "cstep_loss": 2.635220527648926,
+        "v_min": -199.83511352539062,
+        "v_mean": -92.32135772705078,
+        "v_max": -0.00012284739932511002,
+        "steps_per_second": 60.74454613180582
+      },
+      "has_nan": false
+    },
+    "validation_fp32_vs_bf16/exp_smoke_a100_bf16": {
+      "env": "validation_fp32_vs_bf16",
+      "run": "exp_smoke_a100_bf16",
+      "config_present": true,
+      "train_rows": 40,
+      "train_step_range": [
+        500,
+        20000
+      ],
+      "monotonic_steps": true,
+      "eval_steps": [
+        20000
+      ],
+      "evals_pct": {
+        "20000": {
+          "overall": 20.0,
+          "tasks": {
+            "task1": 0.0,
+            "task2": 0.0,
+            "task3": 90.0,
+            "task4": 0.0,
+            "task5": 10.0
+          }
+        }
+      },
+      "final_train": {
+        "step": 20000,
+        "value_loss": 6.61918830871582,
+        "svl_loss": 4.14122200012207,
+        "cstep_loss": 2.47796630859375,
+        "v_min": -199.81814575195312,
+        "v_mean": -91.64506530761719,
+        "v_max": -3.8709571526851505e-05,
+        "steps_per_second": 108.26562876863046
+      },
+      "has_nan": false
+    },
+    "validation_fp32_vs_bf16/hsvl_l4_fp32_partial": {
+      "env": "validation_fp32_vs_bf16",
+      "run": "hsvl_l4_fp32_partial",
+      "config_present": true,
+      "train_rows": 162,
+      "train_step_range": [
+        500,
+        81000
+      ],
+      "monotonic_steps": true,
+      "eval_steps": [],
+      "evals_pct": {},
+      "final_train": {
+        "step": 81000,
+        "value_loss": 2.62807035446167,
+        "v_min": -127.34053039550781,
+        "v_mean": -75.19221496582031,
+        "v_max": -5.846288786415244e-07,
+        "steps_per_second": 68.67683414030678
+      },
+      "has_nan": false
+    },
+    "validation_fp32_vs_bf16/hsvl_a100_bf16_partial": {
+      "env": "validation_fp32_vs_bf16",
+      "run": "hsvl_a100_bf16_partial",
+      "config_present": true,
+      "train_rows": 111,
+      "train_step_range": [
+        500,
+        55500
+      ],
+      "monotonic_steps": true,
+      "eval_steps": [],
+      "evals_pct": {},
+      "final_train": {
+        "step": 55500,
+        "value_loss": 2.7789089679718018,
+        "v_min": -127.34051513671875,
+        "v_mean": -75.57176971435547,
+        "v_max": -0.00023110333131626248,
+        "steps_per_second": 125.21028818429524
+      },
+      "has_nan": false
+    }
+  }
+}

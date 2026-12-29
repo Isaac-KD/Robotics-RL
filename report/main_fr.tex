@@ -1,0 +1,204 @@
+\documentclass{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{mva-robotics}
+\usepackage[french]{babel}
+\usepackage{multirow}
+\usepackage{placeins}
+\usepackage{float}
+\renewenvironment{abstract}{%
+  \centerline{\large\bf R\'esum\'e}
+  \vspace{-0.12in}\begin{quote}}
+  {\par\end{quote}\vskip 0.12in}
+\raggedbottom
+\widowpenalty=10000
+\clubpenalty=10000
+\displaywidowpenalty=10000
+
+\title{Recollement de trajectoires hors ligne\texorpdfstring{\\}{ }pour le Survival Value Learning}
+\author{%
+  Isaac Kinane\studentemail{kinane.isaac@gmail.com}
+  \and
+  Samy Mancer\studentemail{samymancer21@gmail.com}
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+  En apprentissage par renforcement hors ligne conditionn\'e par un but, le \emph{Survival Value Learning} (SVL) estime la fonction de valeur en apprenant la loi des temps d'atteinte par maximum de vraisemblance censur\'e, sans \emph{bootstrapping} TD. Coupl\'e \`a une politique hi\'erarchique \`a deux niveaux (HSVL), cet estimateur reste stable sur de longs horizons, mais \'echoue \`a recoller des segments courts (\emph{stitching}). Sur AntMaze Large-Stitch, HSVL plafonne \`a $31\,\%$ de succ\`es, contre $67\,\%$ pour HIQL. Nous v\'erifions d'abord le comportement de SVL sur grilles exactes et l'effet du volume de donn\'ees sur Humanoid-Giant. Nous montrons ensuite que des trajectoires courtes bloquent son critique sur un plancher analytique qui aplatit les valeurs loin du but. Nous proposons C-HSVL, une extension par \emph{bootstrapping} de survie \`a $c$ pas. Elle conserve le maximum de vraisemblance de SVL sur les succ\`es et le pr\'efixe observ\'e, et n'utilise un critique cible que pour prolonger la survie depuis la fin du segment. Sur OGBench 3D (une graine), C-HSVL atteint $67\,\%$ sur Large-Stitch, au niveau d'HIQL, sans d\'egrader Large-Navigate.
+\end{abstract}
+
+\section{Introduction}
+
+En apprentissage par renforcement hors ligne conditionn\'e par un but (GCRL), on cherche \`a entra\^iner une politique $\pi(a \mid s, g)$ \`a partir de trajectoires enregistr\'ees, avec des r\'ecompenses rares. Sur un robot r\'eel, sp\'ecifier un \'etat cible est plus simple que concevoir une r\'ecompense dense, et apprendre hors ligne \'evite toute exploration risqu\'ee. Pour \'evaluer ces m\'ethodes, le banc d'essai OGBench~\citep{park2025ogbench} propose des t\^aches de locomotion 3D sous MuJoCo o\`u un robot Ant (8 DDL) ou un Humano\"ide (21 DDL) doit traverser des labyrinthes sur des horizons allant jusqu'\`a $3\,000$ pas de contr\^ole (Figure~\ref{fig:3d_env}). Il teste en particulier la navigation sur longs horizons \`a partir de trajectoires compl\`etes (\emph{Navigate}), ainsi que le \emph{stitching} \`a partir de segments courts qui ne relient jamais directement le d\'epart au but (\emph{Stitch}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.4\linewidth]{figures/fig1_ogbench_3d_antmaze.pdf}
+  \caption{Environnements MuJoCo 3D d'OGBench rendus depuis le simulateur. (a)~Ant (8 DDL), (b)~Humano\"ide (21 DDL), (c)~AntMaze-Large ($48\times 36$\,m) et (d)~AntMaze-Giant ($64\times 48$\,m) avec d\'epart T1 (bas-gauche) et cible (haut-droite).}
+  \label{fig:3d_env}
+\end{figure}
+
+Sur ces longs horizons, les m\'ethodes de r\'ef\'erence d\'ecoupent la d\'ecision via une politique hi\'erarchique \`a deux niveaux, o\`u un acteur haut niveau propose des sous-objectifs et un acteur bas niveau choisit les actions pour les atteindre. Ces deux acteurs sont extraits de la fonction de valeur. Dans ce rapport, nous reprenons simplement cette architecture hi\'erarchique telle quelle, sans la modifier, et nous nous concentrons uniquement sur le critique. Sur ce point, deux approches s'opposent. HIQL~\citep{park2023hiql} apprend une valeur scalaire par mises \`a jour TD \`a 1 pas. Elle recolle bien les segments courts sur AntMaze Large-Stitch ($67\,\%$), mais les erreurs de \emph{bootstrapping} s'accumulent sur les longs trajets et font chuter son succ\`es \`a $12\,\%$ sur Humanoid-Giant. \citet{nguimatsiatiofack2026svl} suivent la voie inverse avec le \emph{Survival Value Learning} (SVL), qui estime la valeur par maximum de vraisemblance (MLE) censur\'e \`a droite sur les temps d'atteinte, sans \emph{bootstrapping}. Coupl\'e \`a la m\^eme politique hi\'erarchique qu'HIQL, SVL donne l'algorithme HSVL, qui atteint $81\,\%$ sur Humanoid-Giant mais plafonne \`a $31\,\%$ sur Large-Stitch faute de propagation entre trajectoires.
+
+Dans ce rapport, nous auditons SVL et analysons son blocage en \emph{stitching}. Sur des trajectoires tronqu\'ees, le MLE censur\'e n'observe rien au-del\`a de la longueur des segments. Son critique sature alors sur un plancher analytique qui aplatit les valeurs loin du but (Section~\ref{sec:problem}). Nous proposons C-HSVL, un \emph{bootstrapping} de survie \`a $c$ pas qui conserve le MLE pur sur les succ\`es et jusqu'\`a la coupure, et n'utilise un critique cible que pour compl\'eter la survie depuis la fin du segment (Section~\ref{sec:methodology}). Nos essais v\'erifient SVL sur grilles exactes et Humanoid-Giant, puis \'evaluent C-HSVL sur OGBench 3D face \`a nos premiers tests 2D (Section~\ref{sec:results}). Sur une graine, C-HSVL monte \`a $67\,\%$ sur Large-Stitch sans d\'egrader Large-Navigate ($92$--$93\,\%$), et garde un critique stable sur Giant-Stitch o\`u aucune t\^ache n'est encore r\'esolue. Nous concluons sur les limites de calcul et les perspectives robotiques (Section~\ref{sec:conclusion}).
+
+
+\section{Probl\'ematique}
+\label{sec:problem}
+
+\subsection{Le Survival Value Learning (SVL)}
+On consid\`ere un MDP o\`u l'agent re\c{c}oit $-1$ \`a chaque pas tant que le but $g$ n'est pas atteint, l'\'episode s'arr\^etant d\`es qu'il y arrive. Le retour actualis\'e d'une trajectoire ne d\'epend alors que du premier temps d'atteinte $T^\pi(s, g)$ (avec $T^\pi = \infty$ si $g$ n'est jamais atteint). Notons $S^\pi(t \mid s, g) = \Pr(T^\pi > t)$ la probabilit\'e de survie apr\`es le pas $t$, et $h^\pi(t \mid s, g) = \Pr(T^\pi = t \mid T^\pi \ge t)$ le taux de risque discret (\emph{hazard}), reli\'es par $S^\pi(t) = \prod_{k=0}^t (1 - h^\pi(k))$. La Proposition~4.1 de \citet{nguimatsiatiofack2026svl} exprime la fonction de valeur directement \`a partir des probabilit\'es de survie :
+\begin{equation}
+  V^\pi(s, g) \;=\; -\sum_{t=0}^{\infty} \gamma^t\, S^\pi(t \mid s, g).
+  \label{eq:prop41}
+\end{equation}
+
+Chaque fragment de trajectoire donne un tuple $(s, g, \tau, c, \delta)$. Soit le but est atteint au temps $\tau \le c$ ($\delta = 1$), soit l'\'episode s'arr\^ete en $c$ sans atteindre $g$ ($\delta = 0$, censure \`a droite). Un r\'eseau de risque $h_\theta$ minimise alors la log-vraisemblance n\'egative :
+\begin{equation}
+  \mathcal{L}_{\mathrm{SVL}}(\theta) \;=\; -\mathbb{E}\!\left[\delta\!\left(\log h_\theta(\tau) + \sum_{k<\tau}\log(1-h_\theta(k))\right) + (1-\delta)\sum_{k\le c}\log(1-h_\theta(k))\right].
+  \label{eq:svl_nll}
+\end{equation}
+Si la censure est ind\'ependante du temps d'atteinte ($T \perp C$), le Lemme~4.2 garantit un estimateur consistant qui converge en $O(n^{-1/2})$, sans aucun \emph{bootstrapping}. En pratique, pr\'edire un risque distinct \`a chaque pas de temps devient co\^uteux sur de longs horizons ($H = 10\,000$). SVL regroupe donc le temps en $K$ intervalles espac\'es g\'eom\'etriquement sur $[0, H]$, fins aux premiers pas o\`u $\gamma^t$ p\`ese le plus et plus larges ensuite. Comme les bornes sont arrondies \`a l'entier, les doublons aux premiers pas fusionnent, ce qui laisse $337$ intervalles distincts pour $500$ bornes initiales, ou $499$ pour $800$. Sur chaque intervalle, la probabilit\'e de survie est suppos\'ee constante (\emph{Piecewise-Constant Survival}, PCS), et le reste de la somme~\eqref{eq:prop41} au-del\`a de $H$ est approch\'e par une queue g\'eom\'etrique \`a partir de la survie en $H$.
+
+Pour pr\'edire ces $K$ risques, la t\^ete du critique combine une base temporelle conditionn\'ee de rang faible avec un biais partag\'e par intervalle. L'algorithme HSVL branche ensuite la valeur estim\'ee $V_\theta(s, g)$ sur la politique hi\'erarchique AWR~\citep{peng2019awr} d'HIQL, compos\'ee d'un acteur haut niveau qui choisit les sous-objectifs et d'un acteur bas niveau qui g\'en\`ere les actions. Comme HIQL et HSVL utilisent exactement ces m\^emes deux acteurs, tout \'ecart de performance provient uniquement du critique.
+
+\subsection{Pourquoi SVL pur sature sur les segments courts}
+La Figure~\ref{fig:traj} compare les trajectoires r\'eelles des deux jeux de donn\'ees AntMaze-Large. Large-Navigate regroupe $1\,000$ \'episodes continus de $1\,000$ pas traversant tout le labyrinthe. Large-Stitch ne contient que $5\,000$ segments courts de longueur exacte $200$. Dans OGBench, chaque environnement est évalué sur cinq paires fixes de départ et d'arrivée, notées T1 à T5. Sur Large-Stitch, aucun segment enregistré ne relie directement les paires les plus éloignées, comme T1 ou T2, qui traversent le labyrinthe.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.86\linewidth]{figures/fig2_navigate_vs_stitch_trajectories.pdf}
+  \caption{Trajectoires r\'eelles OGBench sur AntMaze-Large. (a)~Large-Navigate ($1\,000$ \'episodes de $1\,000$ pas). (b)~Large-Stitch ($5\,000$ segments locaux de $200$ pas).}
+  \label{fig:traj}
+\end{figure}
+
+Cette longueur de $200$ pas impose un plancher de valeur exact \`a SVL pur. Avec les $K = 499$ intervalles g\'eom\'etriques par d\'efaut, le pas $200$ tombe \`a la borne gauche de l'intervalle $[200, 202)$. Tous les tuples censur\'es s'arr\^etent \`a $c \le 200$, donc les termes de censure $\log(1 - h_j)$ s'arr\^etent avant cet intervalle et ne freinent jamais le risque au-del\`a de $200$. \`A l'inverse, les arriv\'ees en fin de segment ($\tau = 200$) tombent dans $[200, 202)$ et injectent un gradient positif sans aucun terme de censure en face. Comme la t\^ete du critique partage un biais par intervalle et une base temporelle commune entre toutes les paires, ce gradient positif se diffuse aussi aux paires inatteignables. La survie tend alors vers $1$ jusqu'\`a $200$ puis chute \`a $0$ d\`es la borne $202$. En appliquant~\eqref{eq:prop41} avec $\gamma = 0{,}995$, le critique reste bloqu\'e sur le plancher analytique :
+\begin{equation}
+  V_{\min}^{\mathrm{SVL}} \;=\; -\sum_{t=0}^{201} 0{,}995^t \;=\; -\frac{1 - 0{,}995^{202}}{1 - 0{,}995} \;=\; -127{,}3405.
+  \label{eq:exact_floor}
+\end{equation}
+Loin du but, la fonction de valeur s'aplatit sur ce plancher et l'avantage AWR $\Delta V$ dispara\^it. Reste \`a savoir comment permettre au critique de propager l'information d'un segment \`a l'autre tout en conservant la stabilit\'e du MLE de SVL sur les trajets longs.
+
+\section{M\'ethodologie}
+\label{sec:methodology}
+
+\subsection{Audit pr\'ealable de SVL}
+Avant de modifier HSVL, nous avons v\'erifi\'e ses propri\'et\'es sur deux axes. Premi\`erement, nous avons construit des grilles discr\`etes reprenant la g\'eom\'etrie d'OGBench ($\gamma = 0{,}95$, $100\,000$ transitions, 5 graines), o\`u $T$, $V^\pi$ et $V^*$ se calculent exactement, afin de v\'erifier~\eqref{eq:prop41}, la vitesse de convergence du Lemme~4.2 et l'effet de la discr\'etisation g\'eom\'etrique. Deuxi\`emement, pour tester l'hypoth\`ese de la Section~5.1 du papier (selon laquelle HSVL bat Humanoid-Large sur Humanoid-Giant gr\^ace au volume de donn\'ees double, $4$\,M contre $2$\,M transitions), nous avons relanc\'e le code officiel sur Humanoid-Giant complet puis r\'eduit de moiti\'e.
+
+\subsection{\emph{Bootstrapping} de survie \`a $c$ pas (C-HSVL)}
+Quand un segment part de $s_t$ et s'arr\^ete en $s_{\mathrm{fin}} = s_{t+c}$ sans avoir atteint le but $g$ ($\delta = 0$), SVL ne supervise plus rien apr\`es l'instant $c$. L'\'etat $s_t$ ne peut donc jamais tirer parti d'un autre segment qui part pr\`es de $s_{\mathrm{fin}}$ et rejoint $g$. Plut\^ot que de revenir au TD \`a 1 pas, C-HSVL conserve la perte MLE pure de SVL sur tous les succ\`es ($\delta = 1$) ainsi que sur la partie r\'eellement observ\'ee du segment ($k \le c$). Elle ne fait appel au \emph{bootstrapping} que pour estimer la queue non observ\'ee ($k > c$), \`a partir de ce que le critique pr\'edit d\'ej\`a depuis $s_{\mathrm{fin}}$. Afin de stabiliser ces cibles pendant l'entra\^inement, cette pr\'ediction est calcul\'ee par un r\'eseau cible $\bar{\theta}$ mis \`a jour par moyenne mobile exponentielle (EMA), selon le m\'ecanisme introduit dans DDPG~\citep{lillicrap2016continuous}, avec un taux $\rho_{\mathrm{EMA}} = {,}005$.
+
+L'intuition pour construire la cible est simple. Si le but n'est toujours pas atteint apr\`es $c$ pas en $s_{\mathrm{fin}}$, alors l'atteindre au pas total $t > c$ depuis $s_t$ revient \`a l'atteindre en $t - c$ pas suppl\'ementaires depuis $s_{\mathrm{fin}}$. La probabilit\'e de survie cible au pas $t$ vaut donc simplement celle du r\'eseau cible en $s_{\mathrm{fin}}$, d\'ecal\'ee de $c$ pas, soit $\tilde{S}(t) = S_{\bar{\theta}}(t - c \mid s_{\mathrm{fin}}, g)$. Comme $b_j - c$ ne tombe pas en g\'en\'eral sur une borne d'intervalle existante, on obtient $\tilde{S}(b_j)$ par interpolation lin\'eaire en espace log-survie, puis on en d\'eduit les risques cibles par intervalle $\tilde{h}_j = 1 - \tilde{S}(b_{j+1}) / \tilde{S}(b_j)$. Sur chaque intervalle au-del\`a de $c$, on ajoute alors \`a $\mathcal{L}_{\mathrm{SVL}}$ une entropie crois\'ee binaire pond\'er\'ee par la survie cible :
+\begin{equation}
+  \mathcal{L}(\theta) \;=\; \mathcal{L}_{\mathrm{SVL}}(\theta) \;-\; \mathbb{E}\!\left[(1-\delta)\,w(\tilde{V}, V_\theta)\sum_{b_j \ge c} \tilde{S}(b_j) \Big(\tilde{h}_j \log h_\theta(j) + (1 - \tilde{h}_j)\log(1 - h_\theta(j))\Big)\right].
+  \label{eq:cstep_loss}
+\end{equation}
+Pond\'erer chaque terme par $\tilde{S}(b_j)$ donne naturellement plus de poids aux intervalles encore accessibles. En temps discret, cette somme correspond exactement \`a l'entropie crois\'ee (et, \`a une constante pr\`es, \`a la divergence KL) entre la loi cible d\'ecal\'ee $\tilde{p}(T \mid T > c)$ et la loi pr\'edite $p_\theta(T \mid T > c)$.
+
+Enfin, plusieurs segments peuvent quitter la r\'egion de $s_t$, certains vers le but et d'autres dans la mauvaise direction. Le poids scalaire $w(\tilde{V}, V_\theta)$ dans~\eqref{eq:cstep_loss} permet de contr\^oler comment ces continuations sont agr\'eg\'ees, en comparant la valeur cible \`a $c$ pas $\tilde{V} = -\frac{1-\gamma^c}{1-\gamma} + \gamma^c V_{\bar{\theta}}(s_{\mathrm{fin}}, g)$ \`a l'estimation courante $V_\theta$ (trait\'ee sans gradient). Nous testons deux choix. La variante \textbf{Mean} ($\tau_{\mathrm{exp}} = {,}5$) fixe $w = 1$ pour tous les segments, ce qui moyenne les continuations. La variante \textbf{Expectile}, inspir\'ee d'IQL~\citep{kostrikov2022iql} ($\tau_{\mathrm{exp}} = {,}75$), met $w = 1{,}5$ lorsque $\tilde{V} \ge V_\theta$ et $w = 0{,}5$ sinon, afin de privil\'egier les trajets les plus courts. Les deux acteurs AWR restent identiques \`a ceux d'HSVL.
+
+\subsection{Protocole exp\'erimental et \'ecarts document\'es}
+L'\'evaluation principale porte sur OGBench 3D~\citep{park2025ogbench}, avec \texttt{antmaze-large-stitch-v0} (Large-Stitch), \texttt{antmaze-large-navigate-v0} (Large-Navigate) et \texttt{antmaze-giant-stitch-v0} (Giant-Stitch). Nous mettons aussi ces r\'esultats en regard avec nos premiers essais sur des labyrinthes 2D continus (3 graines), en version \emph{stitch} et \emph{navigate}.
+
+Nous avons laiss\'e l'impl\'ementation officielle de HSVL intacte et ajout\'e notre extension par-dessus pour une comparaison propre. Tous les entra\^inements 3D reprennent la Table~3 de \citet{nguimatsiatiofack2026svl} et la configuration par d\'efaut du code, avec $1$\,M pas de gradient, des lots de $1024$ transitions, un pas d'apprentissage Adam de $3\times 10^{-4}$, un facteur d'actualisation $\gamma = 0{,}995$, un horizon $H = 10\,000$ et $K = 499$ intervalles g\'eom\'etriques distincts. Les acteurs gardent un horizon de sous-objectif $H_{\mathrm{sub}} = 25$, une temp\'erature $\beta = 3$, et les ratios de buts $(0, 0{,}5, 0{,}5)$ en \emph{stitch} et $(0, 1, 0)$ en \emph{navigate}. L'\'evaluation porte sur $250$ \'episodes ($50 \times 5$ t\^aches) tous les $250$\,k pas.
+
+Nous signalons trois \'ecarts pratiques par rapport au papier. Premi\`erement, pour acc\'el\'erer les entra\^inements sur GPU A100 et L4, les produits matriciels tournent en bfloat16 \`a l'identique pour HSVL et C-HSVL, tandis que les param\`etres, les pertes de survie, l'interpolation et l'optimiseur Adam restent en FP32. La Section~\ref{sec:diag} v\'erifie directement cette parit\'e. Deuxi\`emement, six entra\^inements de $1$\,M pas ont demand\'e plus de $15$ heures et \'epuis\'e notre temps de calcul GPU disponible, limitant nos essais 3D \`a une seule graine (graine~42). Troisi\`emement, sur la r\'ef\'erence Large-Stitch, une perte de journaux en cours d'enregistrement a laiss\'e un trou entre $250$\,k et $750$\,k pas, que la Figure~\ref{fig:diag} laisse volontairement vide.
+
+\section{R\'esultats}
+\label{sec:results}
+
+\subsection{Audit de SVL sur grilles exactes et Humanoid-Giant}
+Nos essais sur grilles discr\`etes confirment d'abord les propri\'et\'es th\'eoriques de SVL. Dans ce cadre o\`u les valeurs exactes sont connues, l'identit\'e~\eqref{eq:prop41} est v\'erifi\'ee exactement, aux erreurs d'arrondi pr\`es. Lorsque l'on coupe al\'eatoirement les trajectoires, toutes les m\'ethodes na\"ives restent biais\'ees. Compter une coupure comme un \'echec d\'efinitif sous-estime la valeur ($-1{,}31$ pas), tandis qu'\'ecarter les \'episodes tronqu\'es ($+0{,}89$ pas) ou les compter comme des arriv\'ees ($+0{,}84$ pas) la surestime. Seule la vraisemblance censur\'ee~\eqref{eq:svl_nll} converge sans biais, avec une erreur en $n^{-0{,}51}$ conforme au Lemme~4.2, et la discr\'etisation en $337$ intervalles modifie $V$ de moins de ${,}4\,\%$.
+
+Sur OGBench 3D, en relan\c{c}ant le code officiel sur une graine (entre $600$\,k et $700$\,k pas de gradient), nous retrouvons les scores publi\'es sur Large-Navigate ($89\,\%$ contre $92\,\%$) et sur Humanoid-Giant ($82\,\%$ contre $81\,\%$). En r\'eduisant de moiti\'e le jeu de donn\'ees Humanoid-Giant (de $4$\,M \`a $2$\,M transitions), le taux de succ\`es chute de $82\,\%$ \`a $68\,\%$, presque au niveau de Humanoid-Large ($66\,\%$, qui compte aussi $2$\,M transitions). Cela confirme l'hypoth\`ese de la Section~5.1 du papier, selon laquelle le meilleur score sur Humanoid-Giant s'explique avant tout par le volume de donn\'ees.
+
+\subsection{Stitching en 2D et sur OGBench 3D}
+La Table~\ref{tab:main_results} regroupe nos six entra\^inements 3D \`a $1$\,M pas, les r\'ef\'erences du papier sur $4$ graines et nos essais pr\'eliminaires en 2D sur $3$ graines. La Figure~\ref{fig:stitch} montre l'\'evolution de l'apprentissage et le d\'etail par t\^ache sur AntMaze Large-Stitch.
+
+\begin{table}[H]
+  \centering
+  \caption{Taux de succ\`es (\%, $\uparrow$) sur OGBench 3D ($1$\,M pas, $250$ \'episodes, graine~42), compar\'es aux r\'ef\'erences du papier sur $4$ graines~\citep{nguimatsiatiofack2026svl} et \`a nos essais 2D sur $3$ graines.}
+  \label{tab:main_results}
+  \vspace{2pt}
+  \footnotesize
+  \renewcommand{\arraystretch}{0.95}
+  \setlength{\tabcolsep}{2.8pt}
+  \begin{tabular}{@{}llcccccc@{}}
+    \toprule
+    \textbf{Environnement}                                                                 & \textbf{M\'ethode}                             & \textbf{Papier ($n=4$)} & \textbf{250k}                            & \textbf{500k}                                                               & \textbf{750k} & \textbf{1M}       & \textbf{T\^aches T1--T5 @1M}                                               \\
+    \midrule
+    \multirow{4}{*}{AntMaze Large-Stitch}
+                                                                                           & HIQL (TD \`a 1 pas)                            & $67{,}0 \pm 5$          & --                                       & --                                                                          & --            & --                & $85 / 24 / 94 / 70 / 60$                                                   \\
+                                                                                           & HSVL (repro, graine~42)                        & $31{,}0 \pm 2$          & --                                       & --                                                                          & --            & $30{,}8$          & $12 / \phantom{0}0 / 76 / 48 / 18$                                         \\
+                                                                                           & C-HSVL Mean ($\tau_{\mathrm{exp}}\!=\!{,}5$)   & --                      & $35{,}6$                                 & $57{,}2$                                                                    & $56{,}4$      & $\mathbf{67{,}2}$ & $42 / 48 / 94 / 88 / 64$                                                   \\
+                                                                                           & C-HSVL Exp.\ ($\tau_{\mathrm{exp}}\!=\!{,}75$) & --                      & $49{,}6$                                 & $58{,}4$                                                                    & $56{,}8$      & $56{,}4$          & $62 / 22 / 96 / 72 / 30$                                                   \\
+    \midrule
+    \multirow{4}{*}{AntMaze Large-Navigate}
+                                                                                           & HIQL (TD \`a 1 pas)                            & $91{,}0 \pm 2$          & --                                       & --                                                                          & --            & --                & $93 / 78 / 96 / 94 / 94$                                                   \\
+                                                                                           & HSVL (papier)                                  & $92{,}0 \pm 1$          & --                                       & --                                                                          & --            & --                & $92 / 87 / 95 / 93 / 92$                                                   \\
+                                                                                           & C-HSVL Mean ($\tau_{\mathrm{exp}}\!=\!{,}5$)   & --                      & $93{,}6$                                 & $94{,}4$                                                                    & $92{,}4$      & $92{,}4$          & $94 / 92 / 96 / 88 / 92$                                                   \\
+                                                                                           & C-HSVL Exp.\ ($\tau_{\mathrm{exp}}\!=\!{,}75$) & --                      & $94{,}4$                                 & $91{,}6$                                                                    & $92{,}8$      & $\mathbf{93{,}2}$ & $96 / 86 / 92 / 96 / 96$                                                   \\
+    \midrule
+    \multirow{3}{*}{AntMaze Giant-Stitch}
+                                                                                           & HIQL (TD \`a 1 pas)                            & $2{,}0 \pm 2$           & --                                       & --                                                                          & --            & --                & $\phantom{0}0 / \phantom{0}5 / \phantom{0}0 / \phantom{0}3 / \phantom{0}0$ \\
+                                                                                           & HSVL (papier)                                  & ${,}0 \pm 0$            & --                                       & --                                                                          & --            & --                & $\phantom{0}0 / \phantom{0}0 / \phantom{0}0 / \phantom{0}0 / \phantom{0}1$ \\
+                                                                                           & C-HSVL Mean ($\tau_{\mathrm{exp}}\!=\!{,}5$)   & --                      & ${,}0$                                   & ${,}0$                                                                      & $1{,}2$       & ${,}0$            & $\phantom{0}0 / \phantom{0}0 / \phantom{0}0 / \phantom{0}0 / \phantom{0}0$ \\
+    \midrule
+    \multicolumn{2}{@{}l}{\textbf{Labyrinthes 2D continus (3 graines, AWR $\beta\!=\!3$)}} & \textbf{HIQL}                                  & \textbf{HSVL}           & \multicolumn{2}{c}{\textbf{C-HSVL Mean}} & \multicolumn{2}{c}{\textbf{C-HSVL Exp.\ ($\tau_{\mathrm{exp}}\!=\!{,}75$)}}                                                                                                                  \\
+    \midrule
+    \multicolumn{2}{@{}l}{2D Large-Stitch (segments 30 pas)}                               & $69 \pm 20$                                    & $27 \pm 19$             & \multicolumn{2}{c}{$57 \pm 7$}           & \multicolumn{2}{c}{$\mathbf{74 \pm 8}$}                                                                                                                                                      \\
+    \multicolumn{2}{@{}l}{2D Giant-Navigate (150--350 pas)}                                & $46 \pm 10$                                    & $\mathbf{53 \pm 9}$     & \multicolumn{2}{c}{$51 \pm 28$}          & \multicolumn{2}{c}{$50 \pm 15$}                                                                                                                                                              \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.76\linewidth]{figures/fig3_stitch_results.pdf}
+  \caption{\'Evaluation sur Large-Stitch (graine~42, $250$ \'episodes). (a)~Succ\`es global de $250$\,k \`a $1$\,M pas face aux r\'ef\'erences du papier, avec notre reproduction HSVL \`a $30{,}8\,\%$. (b)~Scores par t\^ache \`a $1$\,M pas.}
+  \label{fig:stitch}
+\end{figure}
+
+Sur Large-Stitch, notre reproduction d'HSVL retrouve le score du papier ($30{,}8\,\%$ contre $31{,}0 \pm 2\,\%$) et reste \`a $0\,\%$ sur T2. L'ajout du \emph{bootstrapping} \`a $c$ pas d\'ebloque nettement le \emph{stitching}. Avec la pond\'eration Mean, C-HSVL gagne $+36{,}4$ points et atteint $67{,}2\,\%$, au niveau d'HIQL ($67{,}0 \pm 5\,\%$). Le progr\`es touche toutes les t\^aches, surtout les trajets longs qui traversent le labyrinthe (T2 passe de $0\,\%$ \`a $48\,\%$, T4 de $48\,\%$ \`a $88\,\%$ et T5 de $18\,\%$ \`a $64\,\%$).
+
+Entre la 2D et la 3D, l'ordre entre Mean et Expectile s'inverse. En 2D d\'eterministe, Expectile d\'epassait nettement Mean ($74\,\%$ contre $57\,\%$) et HIQL ($69\,\%$). En 3D sur Large-Stitch, Expectile d\'emarre plus vite ($49{,}6\,\%$ contre $35{,}6\,\%$ \`a $250$\,k pas), mais termine \`a $56{,}4\,\%$ contre $67{,}2\,\%$ pour Mean. Une hypoth\`ese est qu'en locomotion 3D bruit\'ee, la pond\'eration asym\'etrique surestime l\'eg\`erement la valeur dans les couloirs \'etroits, un biais ensuite amplifi\'e par les poids exponentiels d'AWR, alors que Mean reste non biais\'e. Nos essais 3D reposant sur une seule graine, des r\'ep\'etitions suppl\'ementaires seront toutefois n\'ecessaires pour confirmer cet \'ecart.
+
+\subsection{Diagnostics du critique, navigation et limites sur Giant-Stitch}
+\label{sec:diag}
+La Figure~\ref{fig:diag} v\'erifie le comportement interne du critique sur Large-Stitch. Sur le panneau~(a), HSVL pur reste fig\'e sur le plancher analytique~\eqref{eq:exact_floor} de $-127{,}34$ (\`a moins de $10^{-3}$ pr\`es), alors que C-HSVL franchit ce plancher d\`es $2\,000$ pas d'entra\^inement et descend jusqu'\`a la borne plein horizon de $-200$. Sur le panneau~(b), les pertes restent stables et sans aucun NaN sur l'ensemble des $6$\,M de pas cumul\'es, avec une perte $\mathcal{L}_{\mathrm{SVL}}$ proche d'HSVL pur et une perte de queue $\mathcal{L}_{c\text{-step}}$ bien born\'ee. Enfin, le panneau~(c) confirme que les courbes en bfloat16 (A100) et en FP32 (L4) se superposent sur les premi\`eres dizaines de milliers de pas, sans d\'erive mesurable.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.66\linewidth]{figures/fig4_mechanism_diagnostics.pdf}
+  \caption{Diagnostics sur Large-Stitch. (a)~$v_{\min}$ fig\'e \`a $-127{,}34$ pour HSVL (intervalle manquant laiss\'e vide) et d\'ebloqu\'e \`a $-200$ d\`es $2$\,k pas sous C-HSVL. (b)~Courbes de pertes liss\'ees. (c)~Parit\'e A100 BF16 contre L4 FP32.}
+  \label{fig:diag}
+\end{figure}
+La Figure~\ref{fig:nav_giant} compl\`ete l'\'evaluation sur les deux autres environnements. Sur Large-Navigate (panneau~a), C-HSVL obtient $92{,}4\,\%$ en Mean et $93{,}2\,\%$ en Expectile, au niveau d'HSVL ($92{,}0 \pm 1\,\%$) et d'HIQL ($91{,}0 \pm 2\,\%$). Ajouter le \emph{bootstrapping} de queue ne d\'egrade donc pas la navigation lorsque les trajectoires traversent d\'ej\`a le labyrinthe.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.62\linewidth]{figures/fig5_navigate_and_giant.pdf}
+  \caption{(a)~Non-r\'egression sur Large-Navigate ($250$\,k--$1$\,M pas). (b)~Bilan \`a $1$\,M pas par environnement.}
+  \label{fig:nav_giant}
+\end{figure}
+
+Sur Giant-Stitch (panneau~b), C-HSVL Mean termine \`a $0\,\%$, comme HSVL ($0\,\%$) et HIQL ($2\,\%$). Pourtant, le critique ne diverge pas. Ses pertes convergent et la valeur minimale atteint $-200$, ce qui montre qu'il sort bien du plancher. La principale hypoth\`ese pour cet \'echec de la politique tient au facteur d'actualisation $\gamma = 0{,}995$. Encha\^iner cinq segments de $200$ pas impose un horizon d'environ $1\,000$ pas, o\`u ${,}995^{1000} \approx 0{,}0067$ \'ecrase les valeurs lointaines pr\`es de $-200$ et noie les \'ecarts d'avantage dans le bruit. Une accumulation d'erreur sur plusieurs recollements ou une limite d'AWR peuvent aussi jouer. Tester $\gamma = 0{,}999$, d\'ej\`a utilis\'e par les auteurs sur Humanoid-Giant (${,}999^{1000} \approx 0{,}37$), est donc la premi\`ere piste \`a explorer.
+
+
+\FloatBarrier
+\section{Conclusion}
+\label{sec:conclusion}
+
+Ce projet confirme la robustesse de SVL sur les longs horizons tout en expliquant pourquoi il bloque sur les trajectoires courtes. En propageant uniquement la queue censur\'ee depuis la fin de chaque segment, C-HSVL retrouve le niveau d'HIQL en \emph{stitching} ($67{,}2\,\%$) sans d\'egrader la navigation. Nos limites restent li\'ees au budget de calcul ($>15$\,h de GPU, une seule graine 3D). Nos scripts reprenables permettraient de lancer directement le multi-graines ($n=4$), Giant-Stitch \`a $\gamma = 0{,}999$ et Humanoid Large-Stitch. Sur le plan m\'ethodologique, C-HSVL garde les hypoth\`eses de SVL, \`a savoir des r\'ecompenses rares \`a $-1$ et une censure non informative ($T \perp C$), viol\'ee en cas de chute.
+
+Pour un robot r\'eel, deux extensions d'analyse de survie cit\'ees par \citet{nguimatsiatiofack2026svl} s'accordent naturellement avec C-HSVL. La premi\`ere est un mod\`ele \`a risques concurrents s\'eparant l'atteinte du but de la chute ou de la collision. La seconde consiste \`a exploiter directement toute la courbe de survie $S_\theta(t)$ au moment de la d\'ecision, au lieu de la r\'esumer \`a une seule valeur moyenne, afin d'\'eviter les trajets risqu\'es ou impr\'evisibles sans r\'e-entra\^iner le critique.
+
+\section*{D\'eclaration d'utilisation de LLM}
+Nous avons utilis\'e \textbf{Gemini} (via Antigravity) sur les parties code, visualisation et r\'edaction du projet. C\^ot\'e code, il nous a aid\'es \`a prendre en main la base JAX/Flax/Hydra d'HSVL, \`a d\'eboguer l'impl\'ementation de C-HSVL et \`a mettre en place la reprise sur \emph{checkpoint}. Nous avons aussi configur\'e un agent qui v\'erifiait r\'eguli\`erement l'\'etat des entra\^inements longs et nous envoyait un courriel en cas d'interruption de session. C\^ot\'e r\'edaction et visualisation, il a servi d'aide aux scripts de figures, \`a la mise en forme LaTeX et \`a la reformulation de passages que nous avons guid\'es et ajust\'es au fil de l'\'ecriture. Nous avons test\'e le code , v\'erifi\'e les journaux d'entra\^inement et valid\'e chaque formulation avant de l'int\'egrer au rapport.
+
+\bibliographystyle{icml2026}
+{\shorthandoff{:}\bibliography{references}}
+
+\end{document}

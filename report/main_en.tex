@@ -1,0 +1,220 @@
+\documentclass{article}
+\usepackage{mva-robotics}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{placeins}
+\usepackage{enumitem}
+\setlist{nosep, leftmargin=1.4em, topsep=2pt, partopsep=0pt}
+\raggedbottom
+\widowpenalty=10000
+\clubpenalty=10000
+\displaywidowpenalty=10000
+\setlength{\textfloatsep}{7pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\setlength{\intextsep}{6pt plus 2pt minus 2pt}
+\setlength{\bibsep}{1.5pt plus 0.5pt}
+\AtBeginDocument{%
+  \setlength{\abovedisplayskip}{5pt plus 1pt minus 1pt}%
+  \setlength{\belowdisplayskip}{5pt plus 1pt minus 1pt}%
+}
+
+\title{Auditing and Extending Survival Value Learning:\texorpdfstring{\\}{ }\texorpdfstring{$c$}{c}-Step Bootstrapping for Offline Trajectory Stitching}
+\author{%
+  Isaac Kinane\studentemail{kinane.isaac@gmail.com}
+  \and
+  Samy Mancer\studentemail{samymancer21@gmail.com}
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Survival Value Learning (SVL) estimates goal-conditioned value functions by fitting hitting-time distributions via maximum likelihood, avoiding the instability of temporal-difference bootstrapping. While this makes hierarchical SVL (HSVL) strong on long-horizon navigation, removing bootstrapping prevents it from stitching short trajectory fragments: on AntMaze Large-Stitch, HSVL drops to $31\%$ compared to $67\%$ for HIQL. We first audit SVL's main theoretical and empirical claims on exact gridworld mazes, Humanoid-Giant data scaling, and the distribution induced by its hindsight sampler. We then explain why pure HSVL collapses onto a flat value floor whenever episodes are too short to connect distant goals. To bridge this gap without reverting to 1-step TD, we introduce $c$-step survival bootstrapping (C-HSVL), which keeps pure maximum likelihood on reached goals and bootstraps only the right-censored tail from each segment's final state. Across 2D mazes and 3D OGBench tasks, C-HSVL raises Large-Stitch to $67\%$ (matching HIQL) without degrading Large-Navigate, and shows stable critic convergence even on Giant-Stitch despite zero final policy success.
+\end{abstract}
+
+\section{Introduction}
+
+In offline goal-conditioned reinforcement learning (GCRL), an agent learns a single policy $\pi(a \mid s, g)$ for any target goal from a fixed dataset with sparse rewards. On physical robots, specifying a goal state is far simpler than engineering a dense reward, and offline training avoids risky exploration on hardware. The main difficulty is horizon length: on OGBench~\citep{park2025ogbench}, an 8-DoF Ant or a 21-DoF Humanoid must cross 3D mazes over $1{,}000$ to $3{,}000$ control steps (Figure~\ref{fig:3d_env}).
+
+Existing critics work well in complementary regimes. HIQL~\citep{park2023hiql} learns a scalar value function through 1-step TD backups. It stitches short trajectory fragments reliably on Large-Stitch ($67\%$), but bootstrap errors accumulate over long horizons and drag it down to $12\%$ on Humanoid-Giant. \citet{nguimatsiatiofack2026svl} take the opposite approach with Survival Value Learning (SVL) and its hierarchical variant HSVL. By fitting the time-to-goal distribution with right-censored maximum likelihood (MLE) and no bootstrapping, HSVL reaches $81\%$ on Humanoid-Giant. Because it never propagates values across separate trajectories, however, its success rate falls to $31\%$ on Large-Stitch.
+
+In this report, we study why SVL saturates on fragmented datasets and test a direct extension at full 3D OGBench scale. We first audit SVL's theory, data scaling, and hindsight sampler (Section~\ref{sec:background}). We then explain HSVL's exact value floor on Large-Stitch and introduce $c$-step survival bootstrapping (C-HSVL, Section~\ref{sec:method}). Finally, we evaluate C-HSVL on 2D mazes and six 1M-step 3D OGBench runs (Section~\ref{sec:experiments}), and discuss compute limits and robotics extensions (Section~\ref{sec:conclusion}).
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.70\linewidth]{figures/fig1_ogbench_3d_antmaze.pdf}
+  \vspace{-6pt}
+  \caption{OGBench 3D MuJoCo environments rendered directly from the simulator: (a)~8-DoF Ant, (b)~21-DoF Humanoid, (c)~AntMaze-Large ($48\times 36$\,m), and (d)~AntMaze-Giant ($64\times 48$\,m) with Task~1 start (bottom-left) and goal cylinder (top-right).}
+  \label{fig:3d_env}
+\end{figure}
+
+\section{Background and Audit of SVL}
+\label{sec:background}
+
+\subsection{From Survival Curves to Goal-Conditioned Values}
+Consider a goal-conditioned MDP with a reward of $-1$ at every step until the agent reaches $g$, at which point the episode ends. The discounted return of any rollout depends only on its first hitting time $T^\pi(s, g)$ (with $T^\pi = \infty$ if $g$ is never reached). Let $S^\pi(t \mid s, g) = \Pr(T^\pi > t)$ be the survival probability after step $t$, and let $h^\pi(t \mid s, g) = \Pr(T^\pi = t \mid T^\pi \ge t)$ be the discrete hazard, linked by $S^\pi(t) = \prod_{k=0}^t (1 - h^\pi(k))$. Proposition~4.1 of \citet{nguimatsiatiofack2026svl} expresses the value function directly from survival probabilities:
+\begin{equation}
+  V^\pi(s, g) \;=\; -\sum_{t=0}^{\infty} \gamma^t\, S^\pi(t \mid s, g).
+  \label{eq:prop41}
+\end{equation}
+
+Each trajectory slice gives a survival tuple $(s, g, \tau, c, \delta)$. Either the goal is reached at time $\tau \le c$ ($\delta = 1$), or the trajectory ends at step $c$ without reaching $g$ ($\delta = 0$, right-censoring). A neural hazard model $h_\theta$ is trained by minimizing the negative log-likelihood:
+\begin{equation}
+  \mathcal{L}_{\mathrm{SVL}}(\theta) \;=\; -\mathbb{E}\!\left[\delta\!\left(\log h_\theta(\tau) + \sum_{k<\tau}\log(1-h_\theta(k))\right) + (1-\delta)\sum_{k\le c}\log(1-h_\theta(k))\right].
+  \label{eq:svl_nll}
+\end{equation}
+When censoring is independent of arrival time ($T \perp C$), Lemma~4.2 guarantees a consistent estimate converging at the standard $O(n^{-1/2})$ MLE rate, without bootstrapping. To handle long horizons ($H = 10{,}000$), the released code groups steps into $K$ geometric bins ($500$ or $800$ requested boundaries yield $337$ or $499$ distinct intervals), assumes piecewise-constant survival (PCS) inside each bin, and adds a geometric tail past $H$. Its hazard head combines a conditioned low-rank temporal basis with a shared per-bin time bias. HSVL then plugs $V_\theta(s, g)$ into HIQL's two-level advantage-weighted regression (AWR) policy~\citep{peng2019awr} ($\beta = 3$), made of a high-level subgoal actor and a low-level action actor. Since HIQL and HSVL share both actors, any performance gap comes solely from the critic.
+
+\subsection{Ground-Truth Verification, Data Scaling, and Sampler Equilibrium}
+Before extending HSVL, we audited its claims on discrete grid copies of the OGBench mazes where exact $T$, $V^\pi$, and $V^*$ are known ($\gamma = 0.95$, $100{,}000$ transitions, 5 seeds). Both sides of~\eqref{eq:prop41} match to machine precision. Under random trajectory cuts, naive censoring workarounds stay clearly biased: treating cuts as never arriving gives $-1.31$ steps RMSE bias, dropping cut episodes gives $+0.89$, and treating cuts as arrivals gives $+0.84$. Only the censored likelihood~\eqref{eq:svl_nll} is consistent, with error decaying as $n^{-0.51}$ (matching Lemma~4.2). Geometric binning ($337$ bins) shifts $V$ by less than $0.4\%$.
+
+Re-running the released OGBench code ($1$ seed, $250$ eval episodes, $0.6$--$0.7$M steps) reproduced Large-Navigate ($89\%$ vs.\ $92\%$ reported) and Humanoid-Giant ($82\%$ vs.\ $81\%$). In Section~5.1, the authors conjectured that HSVL outperforms Humanoid-Large ($66\%$) on Humanoid-Giant ($81\%$) because the giant dataset has twice as many transitions ($4$M vs.\ $2$M). Cutting Humanoid-Giant in half ($2$M transitions) dropped our re-run from $82\%$ to $68\%$, right next to Humanoid-Large ($66\%$), confirming their hypothesis.
+
+We also derived the exact target distribution created by the released hindsight sampler. From state $s_i$ in a trajectory ending at $f$, the sampler relabels $g$ as $s_i$ itself ($8\%$, $\tau = 0$), a future state $G \sim \mathrm{Geom}(1-\gamma)$ steps ahead ($60\%$, $\tau = G$), or a random dataset state ($32\%$, censored at $c = f - i$). Balancing these three draws in the long-trajectory limit (verified over $40$M sampled tuples) yields the conditional law fitted by the critic:
+\begin{equation}
+  \hat{P}(\tau = t \mid s, g) \;\approx\; \frac{0.6(1-\gamma)\gamma^{t-1}\nu_t(s\!\to\! g)}{0.6\,m_\gamma(s, g) + 0.32\,\rho(g)},
+  \qquad
+  \hat{P}(\text{never} \mid s, g) \;\approx\; \frac{0.32\,\rho(g)}{0.6\,m_\gamma(s, g) + 0.32\,\rho(g)},
+  \label{eq:sampler_law}
+\end{equation}
+where $\nu_t(s\!\to\! g)$ is the $t$-step visit probability (not first passage), $m_\gamma(s, g) = \sum_{t\ge 1}(1-\gamma)\gamma^{t-1}\nu_t(s\!\to\! g)$ is the discounted occupancy, and $\rho(g)$ is the marginal goal density. Equation~\eqref{eq:sampler_law} highlights two effects. First, the $\gamma^{t-1}$ factor favors shorter paths (mean $22$ steps vs.\ $37$ under the data policy across pairs $12$ steps apart in Giant-Navigate), while keeping $\hat{V} \le V^*$ in deterministic dynamics. Second, the ``never'' probability is governed by the exact density ratio $m_\gamma(s, g)/\rho(g)$ estimated by Contrastive RL~\citep{eysenbach2022crl}.
+
+\section{Extending SVL to Fragmented Trajectories via $c$-Step Bootstrapping}
+\label{sec:method}
+
+\subsection{Why Pure SVL Saturates on Short Segments}
+Figure~\ref{fig:traj} shows real trajectories from the two AntMaze-Large datasets. Large-Navigate contains $1{,}000$ continuous episodes of exact length $1{,}000$ that cross the entire maze. Large-Stitch contains $5{,}000$ short segments of exact length $200$. No single segment connects distant evaluation pairs such as Task~1 or Task~2.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.88\linewidth]{figures/fig2_navigate_vs_stitch_trajectories.pdf}
+  \vspace{-6pt}
+  \caption{Real OGBench trajectories on AntMaze-Large: (a)~Large-Navigate has $1{,}000$-step trajectories spanning the maze; (b)~Large-Stitch contains only $200$-step local fragments; (c)~empirical fraction of episode lengths across $1$M transitions each, which induces SVL's value floor.}
+  \label{fig:traj}
+\end{figure}
+
+This $200$-step segment length creates a sharp value floor for pure SVL. With the default $K = 499$ geometric bins, step $200$ sits at the left edge of bin $[200, 202)$. Every censored tuple stops at $c \le 200$, so censoring terms $\log(1 - h_j)$ stop before this bin and never push down hazards at or beyond step $200$. Conversely, boundary hits ($\tau = 200$) fall inside $[200, 202)$ and add positive event gradients with no opposing censoring terms. Because the hazard head shares a learned per-bin time bias and temporal basis across inputs, this positive gradient spreads to unreachable state-goal pairs as well. Survival is thus driven to $1$ up to step $200$ and drops to $0$ right at boundary $202$. Plugging this curve into~\eqref{eq:prop41} with $\gamma = 0.995$ gives the exact value floor:
+\begin{equation}
+  V_{\min}^{\mathrm{SVL}} \;=\; -\sum_{t=0}^{201} 0.995^t \;=\; -\frac{1 - 0.995^{202}}{1 - 0.995} \;=\; -127.3405.
+  \label{eq:exact_floor}
+\end{equation}
+In our 1M-step GPU baseline run, $v_{\min}$ stays within $[-127.3418, -127.3390]$ (final value $-127.3408$), matching~\eqref{eq:exact_floor} to five significant figures (within $3\times 10^{-4}$). Far from the goal, the value surface flattens onto this floor and the high-level AWR advantage $\Delta V$ disappears.
+
+\subsection{$c$-Step Survival Bootstrapping (C-HSVL)}
+When a segment runs from $s_t$ to its final state $s_{\mathrm{fin}} = s_{t+c}$ without reaching $g$ ($\delta = 0$), SVL ignores all steps $k > c$. As a result, $s_t$ cannot learn from another segment starting near $s_{\mathrm{fin}}$ that does reach $g$. Instead of going back to 1-step TD, we keep pure MLE on reached goals ($\delta = 1$) and on the observed prefix $k \le c$. We bootstrap only the unobserved censored tail ($k > c$) from $s_{\mathrm{fin}}$, using a Polyak EMA target critic $\bar{\theta}$ with rate $\rho_{\mathrm{EMA}} = 0.005$.
+
+To construct the target tail, we evaluate the frozen log-survival curve $\log S_{\bar{\theta}}(\cdot \mid s_{\mathrm{fin}}, g)$ at all bin edges and shift it forward by $+c$ steps via piecewise-linear interpolation in log-survival space. This yields shifted survival values $\tilde{S}(b_j) = S_{\bar{\theta}}(b_j - c \mid s_{\mathrm{fin}}, g)$ and interval hazards $\tilde{h}_j = 1 - \tilde{S}(b_{j+1}) / \tilde{S}(b_j)$. We then add a survival-weighted binary cross-entropy over all bins after $c$:
+\begin{equation}
+  \mathcal{L}(\theta) \;=\; \mathcal{L}_{\mathrm{SVL}}(\theta) \;-\; \mathbb{E}\!\left[(1-\delta)\,w(\tilde{V}, V_\theta)\sum_{b_j \ge c} \tilde{S}(b_j) \Big(\tilde{h}_j \log h_\theta(j) + (1 - \tilde{h}_j)\log(1 - h_\theta(j))\Big)\right].
+  \label{eq:cstep_loss}
+\end{equation}
+Weighting each bin's binary cross-entropy by $\tilde{S}(b_j)$ is not arbitrary: in discrete time, this sum equals the exact cross-entropy (and up to a constant, the KL divergence) between the shifted target tail $\tilde{p}(T \mid T > c)$ and the predicted tail $p_\theta(T \mid T > c)$.
+
+In~\eqref{eq:cstep_loss}, $\tilde{V} = -\frac{1-\gamma^c}{1-\gamma} + \gamma^c V_{\bar{\theta}}(s_{\mathrm{fin}}, g)$ is the $c$-step target value and $V_\theta$ is the stop-gradient online estimate. We test two tail weights: \textbf{Mean} ($\tau_{\mathrm{exp}} = 0.5$, uniform $w = 1$) and IQL-style \textbf{Expectile}~\citep{kostrikov2022iql} ($\tau_{\mathrm{exp}} = 0.75$), which sets $w = 1.5$ when $\tilde{V} \ge V_\theta$ and $w = 0.5$ otherwise to favor shorter stitched paths.
+
+Both AWR actors stay identical to HSVL. Reached goals ($\delta = 1$) incur zero bootstrapping, while censored segments jump $c$ steps ahead (up to $200$ steps on stitch) instead of $1$ step. On a memoryless geometric test over $499$ bins, analytical unit tests verify a fixed-point gradient norm below $3.9\times 10^{-8}$, exact zero tail loss when $\delta = 1$ or $c = H$, and exact expectile weights ($1.500 / 0.500$).
+
+\section{Experiments and Analysis}
+\label{sec:experiments}
+
+\subsection{Setup and Documented Deviations}
+We evaluate C-HSVL on two benchmarks. The first is a 2D continuous maze (state $(x, y, v_x, v_y)$, velocity control, 3 seeds, shared two-level AWR actor $\beta = 3$), covering 2D Large-Stitch ($1{,}500$ segments of $30$ steps, no direct start-to-goal paths) and 2D Giant-Navigate ($150$--$350$ steps). The second is 3D OGBench~\citep{park2025ogbench} on \texttt{antmaze-large-stitch-v0} (Large-Stitch), \texttt{antmaze-large-navigate-v0} (Large-Navigate), and \texttt{antmaze-giant-stitch-v0} (Giant-Stitch).
+
+We kept the official HSVL implementation untouched and wrapped it with our extension for a clean comparison. All 3D runs follow Table~3 of \citet{nguimatsiatiofack2026svl} and the default released config: $1$M gradient steps, batch size $1024$, Adam learning rate $3\times 10^{-4}$, discount $\gamma = 0.995$, horizon $H = 10{,}000$, and $K = 499$ distinct geometric bins (from $800$ requested boundaries, vs.\ $500$ in Table~3). The actors use subgoal horizon $H_{\mathrm{sub}} = 25$, temperature $\beta = 3$, and goal-sampling ratios $(0, 0.5, 0.5)$ on stitch and $(0, 1, 0)$ on navigate. We evaluate every $250\text{k}$ steps over $250$ episodes ($50 \times 5$ tasks).
+
+Three practical deviations from the paper protocol should be noted. First, matrix multiplications use bfloat16 identically for HSVL and C-HSVL on Colab A100 and L4 GPUs (roughly $1.8\times$ faster on A100), while parameters, survival losses, interpolation, and Adam stay in FP32; Section~\ref{sec:diag} verifies FP32 parity directly. Second, six 1M-step runs required over $15$ hours of GPU time and exhausted our Colab Pro credits, limiting 3D runs to one seed (seed~42). Third, on the baseline Large-Stitch run, Google Drive FUSE dropped buffered logs between $250\text{k}$ and $750\text{k}$ before we switched to atomic line-by-line writes; Figure~\ref{fig:diag} leaves that gap blank.
+
+\subsection{Stitching Results: 2D Mazes and 3D OGBench}
+Table~\ref{tab:main_results} summarizes our six 1M-step 3D runs alongside the 4-seed paper baselines and the 3-seed 2D results. Figure~\ref{fig:stitch} shows learning curves and per-task scores on Large-Stitch.
+
+\begin{table}[t]
+  \centering
+  \caption{Success rates (\%, $\uparrow$) on 3D OGBench ($1$M steps, $250$ eval episodes, bfloat16, seed~42), 4-seed paper baselines~\citep{nguimatsiatiofack2026svl}, and 3-seed 2D continuous mazes. Bold in the 1M column marks the highest score among our single-seed 3D runs (not compared for significance against $n=4$ baselines); bold in 2D marks the highest 3-seed mean.}
+  \label{tab:main_results}
+  \vspace{2pt}
+  \footnotesize
+  \renewcommand{\arraystretch}{0.95}
+  \setlength{\tabcolsep}{3.0pt}
+  \begin{tabular}{@{}llcccccc@{}}
+    \toprule
+    \textbf{Environment} & \textbf{Method} & \textbf{Paper ($n=4$)} & \textbf{250k} & \textbf{500k} & \textbf{750k} & \textbf{1M} & \textbf{Tasks T1--T5 @1M} \\
+    \midrule
+    \multirow{4}{*}{AntMaze Large-Stitch}
+      & HIQL (1-step TD)                  & $67.0 \pm 5$ & --   & --   & --   & --            & $85 / 24 / 94 / 70 / 60$ \\
+      & HSVL (repro, seed~42)             & $31.0 \pm 2$ & --   & --   & --   & $30.8$        & $12 / \phantom{0}0 / 76 / 48 / 18$ \\
+      & C-HSVL Mean ($\tau_{\mathrm{exp}}\!=\!0.5$)  & --  & $35.6$ & $57.2$ & $56.4$ & $\mathbf{67.2}$ & $42 / 48 / 94 / 88 / 64$ \\
+      & C-HSVL Exp.\ ($\tau_{\mathrm{exp}}\!=\!0.75$) & -- & $49.6$ & $58.4$ & $56.8$ & $56.4$ & $62 / 22 / 96 / 72 / 30$ \\
+    \midrule
+    \multirow{4}{*}{AntMaze Large-Navigate}
+      & HIQL (1-step TD)                  & $91.0 \pm 2$ & --   & --   & --   & --            & $93 / 78 / 96 / 94 / 94$ \\
+      & HSVL (paper)                      & $92.0 \pm 1$ & --   & --   & --   & --            & $92 / 87 / 95 / 93 / 92$ \\
+      & C-HSVL Mean ($\tau_{\mathrm{exp}}\!=\!0.5$)  & --  & $93.6$ & $94.4$ & $92.4$ & $92.4$ & $94 / 92 / 96 / 88 / 92$ \\
+      & C-HSVL Exp.\ ($\tau_{\mathrm{exp}}\!=\!0.75$) & -- & $94.4$ & $91.6$ & $92.8$ & $\mathbf{93.2}$ & $96 / 86 / 92 / 96 / 96$ \\
+    \midrule
+    \multirow{3}{*}{AntMaze Giant-Stitch}
+      & HIQL (1-step TD)                  & $2.0 \pm 2$ & -- & -- & -- & --     & $\phantom{0}0 / \phantom{0}5 / \phantom{0}0 / \phantom{0}3 / \phantom{0}0$ \\
+      & HSVL (paper)                      & $0.0 \pm 0$ & --   & --   & --   & --            & $\phantom{0}0 / \phantom{0}0 / \phantom{0}0 / \phantom{0}0 / \phantom{0}1$ \\
+      & C-HSVL Mean ($\tau_{\mathrm{exp}}\!=\!0.5$)  & --  & $0.0$ & $0.0$ & $1.2$ & $0.0$     & $\phantom{0}0 / \phantom{0}0 / \phantom{0}0 / \phantom{0}0 / \phantom{0}0$ \\
+    \midrule
+    \multicolumn{2}{@{}l}{\textbf{2D Continuous Mazes (3 seeds, AWR $\beta\!=\!3$)}} & \textbf{HIQL} & \textbf{HSVL} & \multicolumn{2}{c}{\textbf{C-HSVL Mean}} & \multicolumn{2}{c}{\textbf{C-HSVL Exp.\ ($\tau_{\mathrm{exp}}\!=\!0.75$)}} \\
+    \midrule
+    \multicolumn{2}{@{}l}{2D Large-Stitch (30-step segments)} & $69 \pm 20$ & $27 \pm 19$ & \multicolumn{2}{c}{$57 \pm 7$} & \multicolumn{2}{c}{$\mathbf{74 \pm 8}$} \\
+    \multicolumn{2}{@{}l}{2D Giant-Navigate (150--350 steps)} & $46 \pm 10$ & $\mathbf{53 \pm 9}$ & \multicolumn{2}{c}{$51 \pm 28$} & \multicolumn{2}{c}{$50 \pm 15$} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.80\linewidth]{figures/fig3_stitch_results.pdf}
+  \vspace{-6pt}
+  \caption{Large-Stitch evaluation (bfloat16, seed~42, $50\times 5$ episodes): (a)~overall success from $250\text{k}$ to $1\text{M}$ steps vs.\ 4-seed paper baselines, with our HSVL baseline diamond visible at $30.8\%$; (b)~per-task scores at $1\text{M}$ steps.}
+  \label{fig:stitch}
+\end{figure}
+
+Our HSVL baseline reproduces the published score ($30.8\%$ vs.\ $31.0 \pm 2\%$) and scores $0\%$ on Task~2. Adding $c$-step bootstrapping in Mean mode ($\tau_{\mathrm{exp}} = 0.5$) adds $+36.4$ points and reaches $67.2\%$, matching 1-step TD HIQL ($67.0 \pm 5\%$). Every task improves, especially the multi-segment paths where pure HSVL fails: Task~2 jumps from $0\%$ to $48\%$, Task~4 from $48\%$ to $88\%$, and Task~5 from $18\%$ to $64\%$.
+
+Comparing 2D and 3D shows a flip between Mean and Expectile weighting. On deterministic 2D mazes, Expectile ($\tau_{\mathrm{exp}} = 0.75$) outperformed Mean ($74\%$ vs.\ $57\%$) and HIQL ($69\%$) with $2.5\times$ lower variance. On 3D Large-Stitch, Expectile still learns faster early ($49.6\%$ vs.\ $35.6\%$ at $250\text{k}$) and leads Tasks~1 ($62\%$) and~3 ($96\%$), but finishes at $56.4\%$ while Mean climbs to $67.2\%$. A plausible explanation is that under noisy 3D Ant dynamics, upward expectile weights introduce mild overestimation in narrow corridors (Tasks~2 and~5) that exponential AWR weights amplify, whereas Mean stays unbiased. Since we ran a single 3D seed and OGBench has roughly $\pm 5\%$ seed variance, multi-seed runs are needed to check this.
+
+\subsection{Diagnostics, BF16 Parity, Navigation, and Giant-Stitch}
+\label{sec:diag}
+Figure~\ref{fig:diag} tracks critic diagnostics on Large-Stitch. In panel~(a), pure HSVL stays stuck at $v_{\min} \approx -127.34$ across all million steps, while both C-HSVL runs break past this floor within $2{,}000$ steps and reach $-200$. In panel~(b), all six runs finish with zero NaN values over $6$M total gradient steps. At $1$M steps, $\mathcal{L}_{\mathrm{SVL}}$ under C-HSVL ($1.59$ Mean, $1.63$ Exp.) stays almost identical to pure HSVL ($1.58$), and $\mathcal{L}_{c\text{-step}}$ stays bounded ($2.47$ and $2.35$). Panel~(c) checks A100 bfloat16 against L4 strict FP32: the loss curves overlap on both C-HSVL ($0$--$20\text{k}$: $\mathcal{L}_{\mathrm{SVL}}$ of $4.14$ vs.\ $4.12$, eval $20\%$ vs.\ $24\%$) and HSVL ($0$--$50\text{k}$: loss $2.93$ vs.\ $2.98$, exact same $v_{\min} = -127.3405$). Mixed precision therefore introduces no noticeable drift.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.90\linewidth]{figures/fig4_mechanism_diagnostics.pdf}
+  \vspace{-6pt}
+  \caption{Critic diagnostics on Large-Stitch: (a)~$v_{\min}$ locks at $-127.34$ for HSVL (FUSE gap left blank) and drops to $-200$ within $2\text{k}$ steps under C-HSVL; (b)~smoothed loss curves; (c)~A100 BF16 vs.\ L4 FP32 parity.}
+  \label{fig:diag}
+\end{figure}
+
+Figure~\ref{fig:nav_giant} reports the two remaining environments. On Large-Navigate (panel~a), C-HSVL reaches $92.4\%$ (Mean) and $93.2\%$ (Expectile), matching published HSVL ($92.0 \pm 1\%$) and HIQL ($91.0 \pm 2\%$) at every checkpoint. Adding the $c$-step tail therefore causes no regression when trajectories already cross the maze.
+
+On Giant-Stitch (panel~b), C-HSVL Mean briefly peaks at $1.2\%$ at $750\text{k}$ ($6\%$ on Task~5) and ends at $0.0\%$ at $1\text{M}$, like HSVL ($0\%$) and HIQL ($2\%$). Our logs show that the critic itself does not diverge: $\mathcal{L}_{\mathrm{SVL}}$ converges cleanly to $1.55$, $\mathcal{L}_{c\text{-step}}$ to $1.68$, $v_{\min}$ reaches $-200$, and mean predicted value stabilizes around $-95.4$. A plausible hypothesis for the $0\%$ policy score is discount attenuation at $\gamma = 0.995$. Chaining five or more $200$-step segments requires horizons near $1{,}000$ steps, where $0.995^{1000} \approx 0.0067$ flattens distant values near $-200$ and hides advantage differences under estimation noise (alongside possible multi-segment error accumulation or AWR extraction limits). Testing $\gamma = 0.999$, already used by the authors on Humanoid-Giant ($0.999^{1000} \approx 0.37$), is the clear next step.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.78\linewidth]{figures/fig5_navigate_and_giant.pdf}
+  \vspace{-6pt}
+  \caption{(a)~Non-regression on Large-Navigate across $250\text{k}$--$1\text{M}$ steps; (b)~cross-environment summary at $1\text{M}$ steps (only completed runs plotted per environment).}
+  \label{fig:nav_giant}
+\end{figure}
+
+\FloatBarrier
+\section{Limitations, Perspectives, and Conclusion}
+\label{sec:conclusion}
+
+Our main experimental limits come from compute. The six 1M-step 3D runs and FP32/BF16 checks used over $15$ hours on Colab Pro A100 and L4 GPUs and exhausted our compute credits. With a larger budget, our checkpoint-resumable scripts can run multi-seed Large-Stitch ($n=4$), Giant-Stitch with $\gamma = 0.999$, and Humanoid Large-Stitch without code changes. On the method side, C-HSVL inherits SVL's reliance on sparse $-1$ rewards (hard to combine with dense torque penalties) and non-informative censoring ($T \perp C$), which breaks when a physical robot falls.
+
+For real robotic deployment, two survival-analysis extensions mentioned by \citet{nguimatsiatiofack2026svl} pair naturally with C-HSVL. First, a competing-risks model coupling $h_{\mathrm{goal}}(t)$ with a failure hazard $h_{\mathrm{fail}}(t)$ would separate horizon timeouts from falls or collisions. Second, keeping the full survival curve $S_\theta(t)$ allows risk-sensitive control at test time without retraining, for example minimizing $\mathbb{E}[T] + \lambda\,\mathrm{CVaR}_{90\%}(T)$ instead of relying on the implicit risk-seeking bias of $\gamma^t$. Together with $c$-step stitching, these ideas bring survival-based GCRL closer to safe long-horizon control from fragmented robot logs.
+
+\section*{Declaration of LLM Use}
+\footnotesize
+We used \textbf{Gemini} (through the Antigravity agent environment) on three parts of this project: (1)~navigating the JAX/Flax/Hydra codebase and debugging C-HSVL while keeping the official SVL code unmodified; (2)~setting up atomic Drive logging, checkpoint resumption, and disconnect alerts for $>15$ hours of Colab GPU runs; and (3)~refining report structure, prose clarity (English and French), and Matplotlib/MuJoCo plotting scripts. We verified all outputs via analytical unit tests (geometric fixed-point gradient $\le 3.9\times 10^{-8}$, expectile weights $1.500/0.500$, checkpoint resume round-trip) and FP32/BF16 parity checks. We also ran automated zero-NaN log checks and manually reviewed every equation, table, figure, and compiled PDF page.
+
+\bibliographystyle{icml2026}
+\bibliography{references}
+
+\end{document}
